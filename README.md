@@ -71,6 +71,19 @@ Choose a different output path with `--output`, for example:
 python -m scripts.create_interactive_map --output /tmp/auspix-map.html
 ```
 
+Export WGS 84 polygon shapefiles for the displayed grid levels and a combined
+Australia-region layer:
+
+```bash
+python -m scripts.create_interactive_map --shapefile-directory .
+```
+
+The combined `auspix_australia` layer contains one feature per level-4 cell,
+with `LEVEL_2_ID`, `LEVEL_3_ID`, and `LEVEL_4_ID` columns for that cell and
+its ancestors. The per-level files have `CELL_ID` and `LEVEL` attributes.
+Each shapefile is written as the standard `.shp`, `.shx`, `.dbf`, and `.prj`
+file set.
+
 ### Running tests
 
 ``` 

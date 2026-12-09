@@ -6,12 +6,19 @@ import json
 from collections import deque
 from pathlib import Path
 
+import shapefile
+
 from auspixdggs.auspixengine.dggs import RHEALPixDGGS
 
 
 REGION_BOUNDS = (112, -44, 154, -10)
 RESOLUTIONS = range(2, 5)
 DEFAULT_RESOLUTION = 4
+WGS84_PRJ = (
+    'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",'
+    'SPHEROID["WGS_1984",6378137.0,298.257223563]],'
+    'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]'
+)
 
 
 def cells_as_geojson(rdggs, resolution):
@@ -150,6 +157,53 @@ def render_html(grid_data, output_path):
     output_path.write_text(html, encoding="utf-8")
 
 
+def write_shapefiles(grid_data, output_directory):
+    output_directory.mkdir(parents=True, exist_ok=True)
+    for resolution, collection in grid_data.items():
+        stem = output_directory / f"auspix_level_{resolution}"
+        with shapefile.Writer(str(stem), shapeType=shapefile.POLYGON) as writer:
+            writer.field("CELL_ID", "C", size=32)
+            writer.field("LEVEL", "N", size=2, decimal=0)
+            for feature in collection["features"]:
+                writer.poly(feature["geometry"]["coordinates"])
+                writer.record(
+                    feature["properties"]["cell_id"],
+                    feature["properties"]["resolution"],
+                )
+        stem.with_suffix(".prj").write_text(WGS84_PRJ, encoding="utf-8")
+
+    resolutions = sorted(grid_data)
+    finest_resolution = resolutions[-1]
+    ids_by_level = {
+        resolution: {
+            feature["properties"]["cell_id"]
+            for feature in grid_data[resolution]["features"]
+        }
+        for resolution in resolutions
+    }
+    combined_stem = output_directory / "auspix_australia"
+    with shapefile.Writer(
+        str(combined_stem), shapeType=shapefile.POLYGON
+    ) as writer:
+        for resolution in resolutions:
+            writer.field(f"LEVEL_{resolution}_ID", "C", size=32)
+
+        for feature in grid_data[finest_resolution]["features"]:
+            cell_id = feature["properties"]["cell_id"]
+            ancestor_ids = [
+                cell_id[:resolution + 1] for resolution in resolutions
+            ]
+            if any(
+                ancestor_id not in ids_by_level[resolution]
+                for resolution, ancestor_id in zip(resolutions, ancestor_ids)
+            ):
+                raise ValueError(f"Missing parent cell for DGGS cell {cell_id}")
+            writer.poly(feature["geometry"]["coordinates"])
+            writer.record(*ancestor_ids)
+
+    combined_stem.with_suffix(".prj").write_text(WGS84_PRJ, encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -157,6 +211,11 @@ def main():
         type=Path,
         default=Path("auspix_interactive_map.html"),
         help="HTML file to create (default: auspix_interactive_map.html)",
+    )
+    parser.add_argument(
+        "--shapefile-directory",
+        type=Path,
+        help="also export one WGS 84 shapefile per grid level to this directory",
     )
     args = parser.parse_args()
 
@@ -166,12 +225,19 @@ def main():
         for resolution in RESOLUTIONS
     }
     render_html(grids, args.output)
+    if args.shapefile_directory:
+        write_shapefiles(grids, args.shapefile_directory)
 
     counts = ", ".join(
         f"level {resolution}: {len(grid['features'])} cells"
         for resolution, grid in grids.items()
     )
     print(f"Created {args.output} ({counts})")
+    if args.shapefile_directory:
+        print(
+            "Created per-level and combined WGS 84 shapefiles in "
+            f"{args.shapefile_directory}"
+        )
 
 
 if __name__ == "__main__":
