@@ -52,6 +52,25 @@ or for development
 or   
 `pip install -e .`
 
+### Interactive DGGS map demo
+
+Generate an interactive map of the Australian region from the repository root:
+
+```bash
+python -m scripts.create_interactive_map
+```
+
+Open `auspix_interactive_map.html` in a browser. Pan and zoom with the mouse
+wheel or map controls, choose a DGGS level from the **Grid detail** menu, and
+click a cell to see its ID. The map uses OpenStreetMap tiles, so a network
+connection is required to display the basemap.
+
+Choose a different output path with `--output`, for example:
+
+```bash
+python -m scripts.create_interactive_map --output /tmp/auspix-map.html
+```
+
 ### Running tests
 
 ``` 
